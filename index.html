@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>دفتر المكتبة</title>
+<style>
+:root{--bg:#eef2f6;--card:#fff;--ink:#17233a;--blue:#1f4fa3;--red:#b3283a;--line:#c5d0e0;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#111927;--card:#1a2536;--ink:#e8eef8;--blue:#7ea6ee;--red:#ff8b97;--line:#34435c;color-scheme:dark}}
+body{margin:0 auto;max-width:640px;padding:16px;background:var(--bg);color:var(--ink);font:16px/1.6 Tahoma,Arial,sans-serif}
+h1{margin:0;border-bottom:4px double var(--red)}
+section{background:var(--card);border:1px solid var(--line);padding:12px;margin:14px 0}
+h2{margin:0 0 8px;font-size:1.1rem;color:var(--blue)}
+input,select,button{font:inherit;padding:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);box-sizing:border-box}
+form{display:flex;flex-wrap:wrap;gap:6px}
+form>*{flex:1 1 130px;min-width:0}
+button{cursor:pointer;color:var(--blue);font-weight:bold}
+ul{list-style:none;padding:0;margin:8px 0 0}
+li{display:flex;justify-content:space-between;gap:8px;border-bottom:1px solid var(--line);padding:6px 0}
+.low{color:var(--red);font-weight:bold}
+#sum{font-size:1.05rem;white-space:pre-line}
+</style>
+</head>
+<body>
+<h1>دفتر المكتبة</h1>
+<p id="warn" class="low"></p>
+
+<section>
+<h2>الملخص</h2>
+<input type="date" id="day" aria-label="اليوم">
+<div id="sum"></div>
+</section>
+
+<section>
+<h2>بيع أو مصروف</h2>
+<button type="button" id="mic">🎤 سجّل بصوتك</button>
+<p id="heard" style="white-space:pre-line"></p>
+<form id="move">
+<select id="type" aria-label="النوع"><option value="sale">بيع</option><option value="exp">مصروف</option></select>
+<select id="item" aria-label="الصنف من المخزون"></select>
+<input id="qty" type="number" min="1" step="1" value="1" aria-label="الكمية" placeholder="الكمية">
+<input id="amount" type="number" min="0.01" step="0.01" required placeholder="المبلغ الكلي بالجنيه">
+<input id="note" placeholder="ملاحظة">
+<button>سجّل</button>
+</form>
+<ul id="moves"></ul>
+</section>
+
+<section>
+<h2>المخزون</h2>
+<form id="stock">
+<input id="name" required placeholder="اسم الصنف">
+<input id="count" type="number" min="0" required placeholder="الكمية الموجودة">
+<input id="min" type="number" min="0" required placeholder="نبّهني عند">
+<button>احفظ الصنف</button>
+</form>
+<ul id="items"></ul>
+</section>
+
+<section>
+<h2>النسخة الاحتياطية</h2>
+<button id="save">نزّل نسخة</button>
+<label>استرجع نسخة <input type="file" id="load" accept=".json"></label>
+</section>
+
+<script>
+const KEY='maktaba-v1', $=id=>document.getElementById(id);
+const today=()=>{const d=new Date();d.setMinutes(d.getMinutes()-d.getTimezoneOffset());return d.toISOString().slice(0,10)};
+let data={moves:[],items:[]}, canSave=true;
+try{const s=localStorage.getItem(KEY);if(s)data=JSON.parse(s)}catch(e){canSave=false}
+function persist(){
+  try{if(!canSave)throw 0;localStorage.setItem(KEY,JSON.stringify(data))}
+  catch(e){$('warn').textContent='الحفظ مش شغال هنا. نزّل نسخة قبل ما تقفل الصفحة.'}
+  draw();
+}
+function row(list,text,onDelete,low){
+  const li=document.createElement('li'),s=document.createElement('span'),b=document.createElement('button');
+  s.textContent=text; if(low)s.className='low';
+  b.textContent='امسح';
+  b.onclick=()=>{if(b.textContent==='امسح'){b.textContent='متأكد؟';return}onDelete();persist()};
+  li.append(s,b);list.append(li);
+}
+function draw(){
+  const day=$('day').value, month=day.slice(0,7);
+  const total=(t,p)=>data.moves.filter(m=>m.type===t&&m.date.startsWith(p)).reduce((a,m)=>a+Math.round(m.amount*100),0)/100;
+  const line=(label,p)=>{const s=total('sale',p),e=total('exp',p);return `${label}: مبيعات ${s} | مصروفات ${e} | الفرق ${Math.round((s-e)*100)/100} ج`};
+  $('sum').textContent=line('اليوم',day)+'\n'+line('الشهر',month);
+  $('moves').textContent='';
+  data.moves.filter(m=>m.date===day).forEach(m=>row($('moves'),
+    `${m.type==='sale'?'بيع':'مصروف'} ${m.amount} ج ${m.name?'، '+m.name+' × '+m.qty:''} ${m.note}`,
+    ()=>{const it=data.items.find(i=>i.name===m.name);if(it)it.count+=m.qty;data.moves.splice(data.moves.indexOf(m),1)}));
+  $('items').textContent='';
+  const chosen=$('item').value;
+  $('item').length=0;$('item').add(new Option('من غير صنف',''));
+  data.items.forEach(i=>{
+    $('item').add(new Option(i.name,i.name));
+    const low=i.count<=i.min;
+    row($('items'),`${i.name}: ${i.count}${low?' (قرّب يخلص)':''}`,()=>data.items.splice(data.items.indexOf(i),1),low);
+  });
+  $('item').value=chosen;
+  if($('item').selectedIndex<0)$('item').value='';
+  const isSale=$('type').value==='sale';
+  $('item').hidden=$('qty').hidden=!isSale;
+}
+$('move').onsubmit=e=>{
+  e.preventDefault();
+  const type=$('type').value, it=type==='sale'&&data.items.find(i=>i.name===$('item').value);
+  const qty=it?Number($('qty').value):0;
+  if(it&&(qty<1||qty>it.count)){$('warn').textContent='الكمية مش متاحة في المخزون. الموجود: '+it.count;return}
+  $('warn').textContent='';
+  data.moves.push({type,date:$('day').value,amount:Number($('amount').value),name:it?it.name:'',qty,note:$('note').value});
+  if(it)it.count-=qty;
+  $('amount').value=$('note').value='';$('qty').value=1;
+  persist();
+};
+$('stock').onsubmit=e=>{
+  e.preventDefault();
+  const name=$('name').value.trim();if(!name)return;
+  const item={name,count:Number($('count').value),min:Number($('min').value)};
+  const i=data.items.findIndex(x=>x.name===name);
+  if(i<0)data.items.push(item);else data.items[i]=item;
+  e.target.reset();persist();
+};
+$('day').value=today();
+$('day').onchange=$('type').onchange=draw;
+$('save').onclick=()=>{
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));
+  a.download='maktaba-'+today()+'.json';a.click();
+};
+$('load').onchange=async e=>{
+  try{
+    const d=JSON.parse(await e.target.files[0].text());
+    if(!Array.isArray(d.moves)||!Array.isArray(d.items))throw 0;
+    data=d;canSave=true;$('warn').textContent='';persist();
+  }catch(err){$('warn').textContent='الملف ده مش نسخة من الدفتر.'}
+};
+const norm=t=>t.replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[أإآ]/g,'ا').replace(/[\u064B-\u0652]/g,'').trim();
+function parseStock(t){
+  const m=norm(t).match(/^(?:دخلت|دخل|ادخل)\s+(.+)/);if(!m)return null;
+  const w=m[1].replace(/[،,.]+(\s|$)/g,' ').replace(/(^|\s)و\s*(?=\d)/g,'$1').trim().split(/\s+/);
+  const num=x=>/^\d+$/.test(x), out=[];
+  w.forEach((x,i)=>{
+    if(num(x)&&w[i+1]&&!num(w[i+1]))out.push({qty:Number(x),words:[]});
+    else if(out.length)out.at(-1).words.push(x);
+  });
+  return out.map(o=>({name:o.words.join(' '),qty:o.qty})).filter(o=>o.name&&o.qty>0);
+}
+function addStock(list){
+  list.forEach(x=>{
+    const it=data.items.find(i=>norm(i.name)===x.name);
+    if(it)it.count+=x.qty;else data.items.push({name:x.name,count:x.qty,min:5});
+  });
+}
+function parseSpeech(t){
+  t=t.replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[أإآ]/g,'ا').replace(/٫/g,'.').replace(/(\d)[,٬](?=\d{3})/g,'$1');
+  const k='ايراد|مبيعات|بيع|مصروف|مصاريف';
+  const re=new RegExp(`(${k})[^\\d]*?(\\d+(?:\\.\\d+)?)\\s*(.*?)(?=\\s*(?:و\\s*)?(?:ال)?(?:${k})|$)`,'g');
+  return [...t.matchAll(re)].map(m=>{
+    let amount=Number(m[2]),note=m[3];
+    if(/^الف(\s|$)/.test(note)){amount*=1000;note=note.slice(3)}
+    return {type:/مصر|مصاريف/.test(m[1])?'exp':'sale',amount,note:note.replace(/جنيها?/g,'').trim()};
+  }).filter(x=>x.amount>0);
+}
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+$('mic').onclick=()=>{
+  if(!SR){$('heard').textContent='المتصفح ده مش بيدعم التسجيل بالصوت. جرّب Chrome.';return}
+  const r=new SR();r.lang='ar-EG';
+  $('heard').textContent='سامعك...';
+  r.onresult=e=>{
+    const text=e.results[0][0].transcript;
+    const goods=parseStock(text);
+    if(goods){
+      addStock(goods);if(goods.length)persist();
+      $('heard').textContent='سمعت: '+text+'\n'+(goods.length
+        ?'دخل المخزون:\n'+goods.map(x=>`${x.name}: ${x.qty}`).join('\n')
+        :'متسجلش حاجة. قول مثلاً: دخل 50 قلم 20 استيكة');
+      return;
+    }const pending=parseSpeech(text);
+    pending.forEach(x=>data.moves.push({...x,date:$('day').value,name:'',qty:0}));
+    $('heard').textContent='سمعت: '+text+'\n'+(pending.length
+      ?'اتسجل:\n'+pending.map(x=>`${x.type==='sale'?'بيع':'مصروف'} ${x.amount} ج ${x.note}`).join('\n')
+      :'متسجلش حاجة. قول مثلاً: الإيراد 500 المصروف 100');
+    if(pending.length)persist();
+  };
+  r.onerror=()=>{$('heard').textContent='التسجيل مشتغلش. اتأكد من إذن الميكروفون والنت.'};
+  r.onend=()=>{if($('heard').textContent==='سامعك...')$('heard').textContent='مسمعتش حاجة، جرّب تاني.'};
+  r.start();
+};
+draw();
+</script>
+</body>
+</html>
