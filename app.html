@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#1f4fa3">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>دفتر المكتبة المشترك</title>
+<style>
+:root{--bg:#eef2f6;--card:#fff;--ink:#17233a;--blue:#1f4fa3;--red:#b3283a;--line:#c5d0e0;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#111927;--card:#1a2536;--ink:#e8eef8;--blue:#7ea6ee;--red:#ff8b97;--line:#34435c;color-scheme:dark}}
+body{margin:0 auto;max-width:640px;padding:16px;background:var(--bg);color:var(--ink);font:16px/1.6 Tahoma,Arial,sans-serif}
+h1{margin:0;border-bottom:4px double var(--red)}
+section{background:var(--card);border:1px solid var(--line);padding:12px;margin:14px 0}
+h2{margin:0 0 8px;font-size:1.1rem;color:var(--blue)}
+input,select,button{font:inherit;padding:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);box-sizing:border-box}
+form{display:flex;flex-wrap:wrap;gap:6px}
+form>*{flex:1 1 130px;min-width:0}
+button{cursor:pointer;color:var(--blue);font-weight:bold}
+ul{list-style:none;padding:0;margin:8px 0 0}
+li{display:flex;justify-content:space-between;gap:8px;border-bottom:1px solid var(--line);padding:6px 0}
+.low{color:var(--red);font-weight:bold}
+#sum{font-size:1.05rem;white-space:pre-line}
+</style>
+</head>
+<body>
+<h1>دفتر المكتبة المشترك</h1>
+<section id="setup" hidden>
+<form id="login">
+<input id="url" placeholder="رابط Google (بينتهي بـ exec)" dir="ltr">
+<input id="pass" type="password" placeholder="كلمة السر" required>
+<button>دخول</button>
+</form>
+</section>
+<p id="msg" style="white-space:pre-line"></p>
+<main id="app" hidden>
+<section>
+<button id="mic">🎤 سجّل بصوتك</button>
+<form id="typed"><input id="text" placeholder="أو اكتب: بعت 2 قلم بـ 10"><button>سجّل</button></form>
+</section>
+<section id="own" hidden>
+<h2>الحساب</h2>
+<input type="date" id="day">
+<div id="sum"></div>
+<ul id="moves"></ul>
+</section>
+<section><h2>المخزون</h2><ul id="items"></ul></section>
+<button id="refresh">حدّث</button>
+<button id="share">انسخ رابط الأجهزة</button>
+<button id="out">خروج</button>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const get=k=>{try{return localStorage.getItem(k)||''}catch(e){return ''}};
+const put=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
+const valid=u=>/^https:\/\/script\.google\.com\/.+\/exec$/.test(u);
+const fromLink=decodeURIComponent(location.hash.slice(1));
+let url=valid(fromLink)?fromLink:get('api'), pass=get('pass'), stock=[], busy=false;
+const norm=t=>t.replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[أإآ]/g,'ا').replace(/[\u064B-\u0652]/g,'').trim();
+function parseStock(t){
+  const m=norm(t).match(/^(?:دخلت|دخل|ادخل)\s+(.+)/);if(!m)return null;
+  const w=m[1].replace(/[،,.]+(\s|$)/g,' ').replace(/(^|\s)و\s*(?=\d)/g,'$1').trim().split(/\s+/);
+  const num=x=>/^\d+$/.test(x), out=[];
+  w.forEach((x,i)=>{
+    if(num(x)&&w[i+1]&&!num(w[i+1]))out.push({qty:Number(x),words:[]});
+    else if(out.length)out.at(-1).words.push(x);
+  });
+  return out.map(o=>({name:o.words.join(' '),qty:o.qty})).filter(o=>o.name&&o.qty>0);
+}
+const key=t=>norm(t).replace(/ة/g,'ه').replace(/ى/g,'ي').replace(/(^|\s)ال/g,'$1');
+function sell(t){
+  const m=norm(t).match(/^(?:بعت|بعنا|بيع|اتباع)\s+(.+)/);if(!m)return null;
+  const w=m[1].replace(/[،,]+(\s|$)/g,' ').replace(/جنيها?/g,'').replace(/(^|\s)و\s*(?=\d)/g,'$1')
+    .replace(/(^|\s)(?:بسعر|بمبلغ|ب)ـ*\s*(?=\d)/g,'$1@ ').trim().split(/\s+/);
+  const num=x=>/^\d+(\.\d+)?$/.test(x);
+  if(w.every(x=>num(x)||x==='@'))return null;
+  if(!num(w[0]))w.unshift('1');
+  const list=[];
+  for(let i=0;i<w.length;i++){
+    const x=w[i];
+    if(x==='@'){if(list.length)list.at(-1).amount=Number(w[++i])}
+    else if(num(x)&&w[i+1]&&!num(w[i+1])&&w[i+1]!=='@')list.push({qty:Number(x),words:[],amount:0});
+    else if(list.length)list.at(-1).words.push(x);
+  }
+  return list.map(o=>{
+    const said=o.words.join(' '),it=stock.find(i=>key(i.name)===key(said));
+    return {type:'sale',name:it?it.name:said,qty:o.qty,amount:o.amount};
+  });
+}
+function parseSpeech(t){
+  t=t.replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[أإآ]/g,'ا').replace(/٫/g,'.').replace(/(\d)[,٬](?=\d{3})/g,'$1');
+  const k='ايراد|مبيعات|بيع|مصروف|مصاريف';
+  const re=new RegExp(`(${k})[^\\d]*?(\\d+(?:\\.\\d+)?)\\s*(.*?)(?=\\s*(?:و\\s*)?(?:ال)?(?:${k})|$)`,'g');
+  return [...t.matchAll(re)].map(m=>{
+    let amount=Number(m[2]),note=m[3];
+    if(/^الف(\s|$)/.test(note)){amount*=1000;note=note.slice(3)}
+    return {type:/مصر|مصاريف/.test(m[1])?'exp':'sale',amount,note:note.replace(/جنيها?/g,'').trim()};
+  }).filter(x=>x.amount>0);
+}
+function li(list,text,low){const x=document.createElement('li');x.textContent=text;if(low)x.className='low';list.append(x);return x}
+async function send(extra){
+  if(busy){$('msg').textContent='استنى، لسه بسجل اللي قبله.';return}
+  busy=true;$('msg').textContent='ثانية...';
+  try{
+    const d=await (await fetch(url,{method:'POST',body:JSON.stringify({pass,day:$('day').value,...extra})})).json();
+    if(d.error){$('msg').textContent=d.error;if(d.error.includes('السر'))login();return}
+    put('api',url);put('pass',pass);
+    stock=d.stock;$('setup').hidden=true;$('app').hidden=false;$('own').hidden=!d.owner;
+    $('msg').textContent=d.messages.join('\n')||(extra.ops?'متسجلش حاجة.':'');
+    $('items').textContent='';stock.forEach(i=>li($('items'),i.name+': '+i.count,i.count<=i.min));
+    $('moves').textContent='';
+    if(d.owner){
+      $('day').value=d.day;
+      const line=(l,[a,b])=>l+': مبيعات '+a+' | مصروفات '+b+' | الفرق '+Math.round((a-b)*100)/100;
+      $('sum').textContent=line('اليوم',d.today)+'\n'+line('الشهر',d.month);
+      d.moves.forEach(m=>{
+        const row=li($('moves'),(m.type==='sale'?'بيع ':'مصروف ')+m.amount+' ج '+(m.name?m.name+' × '+m.qty:'')+' ('+m.by+')');
+        const b=document.createElement('button');b.textContent='امسح';
+        b.onclick=()=>{if(b.textContent==='امسح')b.textContent='متأكد؟';else send({remove:m.id})};
+        row.append(b);
+      });
+    }
+  }catch(e){$('msg').textContent='مفيش اتصال. اتأكد من النت والرابط، وراجع المخزون قبل ما تعيد التسجيل.'}
+  finally{busy=false}
+}
+function command(t){
+  const ops=sell(t)
+    ||parseStock(t)?.map(x=>({type:'in',...x}))
+    ||parseSpeech(t).map(x=>({type:x.type,amount:x.amount}));
+  if(!ops.length){$('msg').textContent='سمعت: '+t+'\nمفهمتش. قول: بعت 2 قلم بـ 10';return}
+  send({ops});
+}
+function login(){$('setup').hidden=false;$('app').hidden=true;$('url').hidden=valid(url)}
+$('login').onsubmit=e=>{e.preventDefault();if(!valid(url))url=$('url').value.trim();if(!valid(url)){$('msg').textContent='الرابط مش مظبوط.';return}pass=$('pass').value;send({})};
+$('typed').onsubmit=e=>{e.preventDefault();command($('text').value);$('text').value=''};
+$('mic').onclick=()=>{
+  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(!SR){$('msg').textContent='جرّب Chrome، المتصفح ده مش بيسمع.';return}
+  const r=new SR();r.lang='ar-EG';$('msg').textContent='سامعك...';
+  r.onresult=e=>command(e.results[0][0].transcript);
+  r.onerror=()=>{$('msg').textContent='التسجيل مشتغلش. اتأكد من إذن الميكروفون والنت.'};
+  r.start();
+};
+$('refresh').onclick=()=>send({});
+$('day').onchange=()=>send({});
+$('share').onclick=()=>{const l=location.href.split('#')[0]+'#'+encodeURIComponent(url);navigator.clipboard.writeText(l).then(()=>$('msg').textContent='الرابط اتنسخ.',()=>$('msg').textContent=l)};
+$('out').onclick=()=>{put('pass','');location.reload()};
+if(valid(url)&&pass)send({});else login();
+</script>
+</body>
+</html>
