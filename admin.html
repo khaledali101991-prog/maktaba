@@ -21,7 +21,7 @@ function draw(){
   $('list').textContent='';if(!d.length)el('li','مفيش طلبات لسه.',$('list'));
   d.forEach((o,i)=>{
     const li=el('li','',$('list'));
-    el('div',o.name+'، '+o.college,li);el('div',o.service,li);el('div',o.phone,li);el('b',o.paid?'اتدفع':'لسه مدفعش',li);
+    el('div',o.name+'، '+o.college,li);el('div',o.service,li);el('div','الرقم القومي: '+(o.nid||''),li);el('div',o.phone,li);el('b',o.paid?'اتدفع':'لسه مدفعش',li);
     const a=el('input','',li);a.type='number';a.min=1;a.placeholder='المبلغ بالجنيه';a.value=o.amount;a.onchange=()=>{o.amount=a.value;save(d)};
     el('button','ابعت رسالة الدفع واتساب',li).onclick=()=>{
       if(!(a.value>0)){$('msg').textContent='اكتب المبلغ الأول.';a.focus();return}
